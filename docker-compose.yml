@@ -1,0 +1,52 @@
+version: "3.8"
+
+services:
+  ml_api2:
+    build:
+      context: ./api
+      dockerfile: Dockerfile     # ← เดิมชี้ ../Dockerfile ทำให้ build พัง
+    container_name: ml_api2
+    restart: unless-stopped
+    env_file:
+      - ./api/.env               # ← ใช้ค่าแวดล้อมจาก api/.env
+    volumes:
+      - ./api:/app               # โค้ด API ในคอนเทนเนอร์
+      - ./sa.json:/app/sa.json:ro  # ← ไฟล์ Service Account (วาง sa.json ไว้ข้าง docker-compose.yml)
+    ports:
+      - "8000:8000"
+    environment:
+      - TZ=Asia/Bangkok
+
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: n8n1
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    environment:
+      - GENERIC_TIMEZONE=Asia/Bangkok
+      # ให้ n8n สร้างลิงก์ webhook ภายในเครือข่าย docker ได้ถูกต้อง
+      - N8N_HOST=n8n
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      # ถ้าคุณล็อกอินหลังบ้าน n8n ผ่าน ngrok ให้ตั้งเพิ่ม:
+      # - WEBHOOK_TUNNEL_URL=${PUBLIC_URL}  # (ถ้ามี Public URL ถาวร) ข้ามได้ถ้าใช้ ngrok ฟรี
+      - N8N_ENCRYPTION_KEY=please-change-this-to-a-long-random-string
+      - LINE_CHANNEL_ACCESS_TOKEN=${LINE_CHANNEL_ACCESS_TOKEN}
+    volumes:
+      - ./n8n_data:/home/node/.n8n   # โฟลเดอร์ถาวรอยู่ระดับเดียวกับ compose
+    depends_on:
+      - ml_api2
+
+  ngrok:
+    image: ngrok/ngrok:latest
+    container_name: ngrok1
+    restart: unless-stopped
+    # ไม่ hardcode token ใน command — ดึงจาก ENV แทน
+    command: ["http", "--log", "stdout", "n8n:5678"]
+    environment:
+      - NGROK_AUTHTOKEN=${NGROK_AUTHTOKEN}
+    ports:
+      - "4040:4040"
+    depends_on:
+      - n8n
